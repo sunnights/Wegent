@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { getKnowledgeCatalogPage, type KnowledgeCatalogRow } from '@/apis/knowledge'
 
@@ -63,9 +63,10 @@ export function knowledgeBindingIdsToValidate(
     userId !== undefined && bot?.user_id !== undefined && bot.user_id !== userId
       ? (bot.default_knowledge_base_refs ?? [])
       : []
-  return refs
-    .filter(ref => !retained.some(saved => saved.id === ref.id && saved.name === ref.name))
-    .map(ref => ref.id)
+  if (!retained.length) return refs.map(ref => ref.id)
+  const key = (ref: { id: number; name: string }) => `${ref.id}:${ref.name}`
+  const saved = new Set(retained.map(key))
+  return refs.filter(ref => !saved.has(key(ref))).map(ref => ref.id)
 }
 
 export function useKnowledgeBindingValidation(
@@ -75,7 +76,7 @@ export function useKnowledgeBindingValidation(
   organizationOnly: boolean,
   enabled = true
 ): KnowledgeBindingValidation {
-  const idKey = [...new Set(ids)].sort((a, b) => a - b).join(',')
+  const idKey = useMemo(() => [...new Set(ids)].sort((a, b) => a - b).join(','), [ids])
   const scope = JSON.stringify([userId, bindingGroup, organizationOnly])
   const requested = enabled && Boolean(idKey)
   // Retained bindings stay unvalidated while the current user is still loading.

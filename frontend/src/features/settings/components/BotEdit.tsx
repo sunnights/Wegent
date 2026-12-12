@@ -273,8 +273,12 @@ const BotEditInner: React.ForwardRefRenderFunction<BotEditRef, BotEditProps> = (
     scope !== 'public' && knowledgeBindingNamespace !== 'default'
       ? knowledgeBindingNamespace
       : undefined
+  const bindingIds = useMemo(
+    () => knowledgeBindingIdsToValidate(defaultKnowledgeBaseRefs, user?.id, editingBot),
+    [defaultKnowledgeBaseRefs, user?.id, editingBot]
+  )
   const knowledgeBinding = useKnowledgeBindingValidation(
-    knowledgeBindingIdsToValidate(defaultKnowledgeBaseRefs, user?.id, editingBot),
+    bindingIds,
     user?.id,
     bindingGroup,
     scope === 'public' || (scope === 'group' && !editingBot && !bindingGroup),

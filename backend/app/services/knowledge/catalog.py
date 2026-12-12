@@ -4,11 +4,13 @@
 
 """Authorized native knowledge base discovery for web and MCP."""
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Literal
 
 from sqlalchemy import case, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
+from sqlalchemy.sql import ColumnElement
 
 from app.models.kind import Kind
 from app.models.knowledge import KnowledgeDocument
@@ -129,17 +131,24 @@ def _apply_catalog_filters(db: Session, query, filters: KnowledgeCatalogFilters)
     return query
 
 
-def _team_filter(filters, groups):
+def _team_filter(filters: KnowledgeCatalogFilters, groups: Collection[str]) -> bool:
     # Ownership views filter by original space, even for libraries shared elsewhere.
     return (
         not filters.ownership
         and filters.space_level in (None, "group")
+        and filters.space_namespace is not None
         and filters.space_namespace in groups
     )
 
 
-def _apply_space_filter(db, query, filters, namespace_level, groups):
-    if _team_filter(filters, groups):
+def _apply_space_filter(
+    db: Session,
+    query: Query,
+    filters: KnowledgeCatalogFilters,
+    namespace_level: ColumnElement[str],
+    groups: Collection[str],
+) -> Query:
+    if filters.space_namespace is not None and _team_filter(filters, groups):
         return query.filter(group_library_condition(db, filters.space_namespace))
     if filters.space_namespace is not None:
         query = query.filter(Kind.namespace == filters.space_namespace)
@@ -196,7 +205,9 @@ def _sort_catalog(db: Session, query, filters: KnowledgeCatalogFilters):
     )
 
 
-def _authorized_query(db: Session, user_id: int, filters: KnowledgeCatalogFilters):
+def _authorized_query(
+    db: Session, user_id: int, filters: KnowledgeCatalogFilters
+) -> tuple[Query | None, object]:
     access = resolve_catalog_access(
         db, user_id, filters.candidate_ids, filters.scope, filters.group_name
     )
@@ -216,19 +227,18 @@ def get_binding_access_ids(
     if access.query is None:
         return set(), set()
     query = access.query.filter(Kind.id.in_(ids))
+    eligible = None
     if namespace != "default":
         bound = filter_catalog_binding_group(db, query, access, namespace)
         eligible = {row.id for row in bound.with_entities(Kind.id)}
         if eligible == ids:
             return eligible, eligible
-        # Distinguish a team mismatch from an inaccessible library on rejection.
-        accessible = {row.id for row in query.with_entities(Kind.id)}
-        return accessible, eligible
+    # Distinguish a team mismatch from an inaccessible library on rejection.
     accessible = {row.id for row in query.with_entities(Kind.id)}
-    return accessible, accessible
+    return accessible, eligible if eligible is not None else accessible
 
 
-def _team_names(context):
+def _team_names(context: object) -> Collection[str]:
     return (
         context.group_roles.keys()
         if isinstance(context, DirectAccessPermissionContext)
@@ -236,7 +246,9 @@ def _team_names(context):
     )
 
 
-def _add_shared_counts(db, query, groups, counts):
+def _add_shared_counts(
+    db: Session, query: Query, groups: Collection[str], counts: dict[str, int]
+) -> None:
     if not groups:
         return
     shares = approved_group_shares(db, groups).subquery()
@@ -251,8 +263,13 @@ def _add_shared_counts(db, query, groups, counts):
 
 
 def _catalog_counts(
-    query, filters, level, namespace_level, include_space_counts, include_level_counts
-):
+    query: Query,
+    filters: KnowledgeCatalogFilters,
+    level: ColumnElement[str],
+    namespace_level: ColumnElement[str],
+    include_space_counts: bool,
+    include_level_counts: bool,
+) -> tuple[list[tuple[str, str, int]], dict[str, int]]:
     level_counts: dict[str, int] = {}
     namespace = _catalog_namespace().label("catalog_namespace")
     derive_levels = (
@@ -273,6 +290,7 @@ def _catalog_counts(
         space_rows = (
             space_query.with_entities(namespace, namespace_level, func.count())
             .group_by("catalog_namespace", "knowledge_level")
+            .tuples()
             .all()
         )
         if derive_levels:
@@ -327,7 +345,11 @@ def list_knowledge_catalog(
     query = _apply_space_filter(db, query, filters, namespace_level, groups)
     total = None
     if include_total:
-        if include_space_counts and _team_filter(filters, groups):
+        if (
+            include_space_counts
+            and filters.space_namespace is not None
+            and _team_filter(filters, groups)
+        ):
             total = space_counts.get(filters.space_namespace, 0)
         elif include_space_counts and filters.space_namespace is None:
             total = sum(
@@ -489,7 +511,7 @@ def get_knowledge_catalog_response(
 ) -> KnowledgeCatalogResponse:
     if ids_only:
         query, context = _authorized_query(db, user_id, filters)
-        ids = []
+        ids: list[KnowledgeCatalogId | KnowledgeCatalogItem] = []
         if query is not None and filters.candidate_ids:
             query = _apply_catalog_filters(db, query, filters)
             namespace_level = catalog_namespace_level()
@@ -524,7 +546,7 @@ def get_knowledge_catalog_response(
     )
     counts = get_document_counts(db, [kb.id for kb in page.items])
     manageable_ids = page.manageable_ids
-    items = []
+    items: list[KnowledgeCatalogId | KnowledgeCatalogItem] = []
     for kb in page.items:
         level, display_name = page.spaces[kb.id]
         knowledge_level, organization_name = page.levels.get(kb.id, (level, None))

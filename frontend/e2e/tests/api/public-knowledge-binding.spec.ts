@@ -24,7 +24,7 @@ type PublicGhost = {
 test('public Bot and Ghost persist only organization knowledge bindings', async ({ request }) => {
   const api = createApiClient(request)
   expect((await api.login(ADMIN_USER.username, ADMIN_USER.password, 1)).status).toBe(200)
-  const name = 'kb-public-' + crypto.randomUUID()
+  const name = 'kb-public-' + crypto.randomUUID().slice(0, 18)
   const bots = '/api/admin/public-bots'
   const ghosts = '/api/admin/public-ghosts'
   const libraries: Library[] = []

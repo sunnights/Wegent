@@ -4,11 +4,13 @@
 
 """SQL projection of knowledge-base ACL and direct-access policies."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sqlalchemy import String, and_, cast, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
+from sqlalchemy.sql import ColumnElement
 
 from app.models.kind import Kind
 from app.models.namespace import Namespace
@@ -604,7 +606,7 @@ def knowledge_base_json_text(db: Session, path: str):
     return func.coalesce(value, "")
 
 
-def approved_group_shares(db: Session, groups):
+def approved_group_shares(db: Session, groups: Collection[str]) -> Query:
     """Select approved library-to-team relationships within the user's groups."""
     return (
         _approved_members(db)
@@ -618,7 +620,7 @@ def approved_group_shares(db: Session, groups):
     )
 
 
-def group_library_condition(db: Session, group_name: str):
+def group_library_condition(db: Session, group_name: str) -> ColumnElement[bool]:
     return or_(
         Kind.namespace == group_name,
         approved_group_shares(db, [group_name])
@@ -698,7 +700,7 @@ def _approved_member_query(db: Session):
     return _approved_members(db).filter(ResourceMember.resource_id == Kind.id)
 
 
-def _approved_members(db: Session):
+def _approved_members(db: Session) -> Query:
     return db.query(ResourceMember.id).filter(
         ResourceMember.resource_type.in_(KNOWLEDGE_BASE_RESOURCE_TYPE_VALUES),
         ResourceMember.status.in_(APPROVED_MEMBER_STATUS_VALUES),

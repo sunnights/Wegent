@@ -557,12 +557,17 @@ export default function TeamEditDialog(props: TeamEditDialogProps) {
     : scope
   const knowledgeGroupName = sourceBotNamespace ?? groupName
   const bindingGroup = knowledgeScope === 'group' ? knowledgeGroupName : undefined
+  const bindingIds = useMemo(
+    () =>
+      knowledgeBindingIdsToValidate(
+        simpleDefaultKnowledgeBaseRefs,
+        user?.id,
+        isEditing ? scopedLeaderBot : undefined
+      ),
+    [simpleDefaultKnowledgeBaseRefs, user?.id, isEditing, scopedLeaderBot]
+  )
   const knowledgeBinding = useKnowledgeBindingValidation(
-    knowledgeBindingIdsToValidate(
-      simpleDefaultKnowledgeBaseRefs,
-      user?.id,
-      isEditing ? scopedLeaderBot : undefined
-    ),
+    bindingIds,
     open && useSimpleEditor ? user?.id : undefined,
     bindingGroup,
     knowledgeScope === 'group' && !bindingGroup
