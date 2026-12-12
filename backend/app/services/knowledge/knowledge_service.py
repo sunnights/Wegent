@@ -55,6 +55,7 @@ from app.schemas.knowledge import (
     KnowledgeBaseWithGroupInfo,
     KnowledgeDocumentCreate,
     KnowledgeDocumentUpdate,
+    KnowledgeShareSource,
     ResourceScope,
     TeamKnowledgeGroup,
     TransferDocumentsResponse,
@@ -93,6 +94,7 @@ from app.services.knowledge.knowledge_visibility_query import (
     filter_directly_accessible_knowledge_bases,
     knowledge_base_json_text,
 )
+from app.services.knowledge.library_level import enrich_library_levels
 from app.services.knowledge.namespace_utils import is_organization_namespace
 from app.services.knowledge.permission_policy import (
     can_create_namespace_knowledge_base,
@@ -2842,6 +2844,7 @@ class KnowledgeService:
         shared_from: str | None = None,
         shared_via: str | None = None,
         shared_from_users: list[str] | None = None,
+        shared_from_sources: list[KnowledgeShareSource] | None = None,
     ) -> KnowledgeBaseWithGroupInfo:
         """Convert a Kind KB to KnowledgeBaseWithGroupInfo response."""
         spec = kb.json.get("spec", {})
@@ -2863,6 +2866,7 @@ class KnowledgeService:
             shared_from=shared_from,
             shared_via=shared_via,
             shared_from_users=shared_from_users,
+            shared_from_sources=shared_from_sources or [],
             owner_name=owner_user_map.get(kb.user_id),
         )
 
@@ -3092,6 +3096,17 @@ class KnowledgeService:
                     shared_from,
                     primary_via,
                     source_names if len(source_names) > 1 else None,
+                    [
+                        KnowledgeShareSource(source_type="entity", name=name)
+                        for name in sorted_source_groups
+                    ]
+                    + [
+                        KnowledgeShareSource(
+                            source_type="user", user_id=uid, name=inviter_user_map[uid]
+                        )
+                        for uid in sorted_inviter_ids
+                        if uid in inviter_user_map
+                    ],
                 )
             )
 
@@ -3144,10 +3159,12 @@ class KnowledgeService:
                         merged_shared_role, direct_role
                     )
                     shared_from_name = None
+                    shared_from_id = None
                     for inviter_id in entity_member_inviter_map.get(kb.id, set()):
                         name = inviter_user_map.get(inviter_id)
                         if name:
                             shared_from_name = name
+                            shared_from_id = inviter_id
                             break
                     kb_responses.append(
                         KnowledgeService._kb_to_response(
@@ -3160,6 +3177,17 @@ class KnowledgeService:
                             merged_role,
                             shared_from=shared_from_name,
                             shared_via="namespace",
+                            shared_from_sources=(
+                                [
+                                    KnowledgeShareSource(
+                                        source_type="user",
+                                        user_id=shared_from_id,
+                                        name=shared_from_name,
+                                    )
+                                ]
+                                if shared_from_id and shared_from_name
+                                else []
+                            ),
                         )
                     )
                 else:
@@ -3552,6 +3580,13 @@ class KnowledgeService:
             organization=organization,
             summary=summary,
         )
+        listed_libraries = [
+            *created_by_me,
+            *shared_with_me,
+            *(kb for group in groups for kb in group.knowledge_bases),
+            *organization.knowledge_bases,
+        ]
+        enrich_library_levels(db, listed_libraries)
         return response
 
     @staticmethod
