@@ -100,12 +100,18 @@ function GroupTarget({
         <p>{t(`groupManager.${state.message}`)}</p>
         <Button
           variant="outline"
+          className="min-h-11 min-w-11"
           data-testid="group-target-retry"
           onClick={() => setAttempt(value => value + 1)}
         >
           {t('groupManager.targetRetry')}
         </Button>
-        <Button variant="ghost" data-testid="group-target-dismiss" onClick={close}>
+        <Button
+          variant="ghost"
+          className="min-h-11 min-w-11"
+          data-testid="group-target-dismiss"
+          onClick={close}
+        >
           {t('groupManager.targetDismiss')}
         </Button>
       </div>

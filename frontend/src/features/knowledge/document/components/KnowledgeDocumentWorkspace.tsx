@@ -312,12 +312,12 @@ function KnowledgeDocumentSession({
 
   const availableGroupsForCreate = useMemo((): AvailableGroup[] => {
     const spaces = new Map(sidebar.groups.filter(g => g.id !== 'shared').map(g => [g.id, g]))
+    const idsByName = new Map(
+      sidebar.groups.filter(g => g.type !== 'personal').map(g => [g.name, g.id])
+    )
     for (const group of namespaceRoles.groups) {
       if (!group.is_active) continue
-      const existing = [...spaces.values()].find(
-        space => space.type !== 'personal' && space.name === group.name
-      )
-      const id = existing?.id ?? 'group-' + group.name
+      const id = idsByName.get(group.name) ?? 'group-' + group.name
       spaces.set(id, {
         id,
         name: group.name,
@@ -470,7 +470,18 @@ function KnowledgeDocumentSession({
     [sidebar]
   )
 
-  const allModeKbsWithInfo = visibleKnowledgeBases.allWithGroupInfo
+  const rows = useMemo(() => {
+    const id = sidebar.selectedGroupId
+    if (id === 'personal') return visibleKnowledgeBases.personalCreatedByMe
+    if (id === 'shared') return visibleKnowledgeBases.personalSharedWithMe
+    const all = visibleKnowledgeBases.allWithGroupInfo
+    if (id === 'organization') return all.filter(kb => kb.namespace_level === 'organization')
+    if (id?.startsWith('group-')) {
+      const namespace = id.slice(6)
+      return all.filter(kb => kb.namespace === namespace)
+    }
+    return sidebar.viewMode === 'groups' ? all.filter(kb => kb.team_ids?.length) : all
+  }, [sidebar.selectedGroupId, sidebar.viewMode, visibleKnowledgeBases])
 
   const selectedKbGroupInfo = sidebar.selectedKb
     ? sidebar.getKbGroupInfo(sidebar.selectedKb)
@@ -538,11 +549,6 @@ function KnowledgeDocumentSession({
       if (sourceView) {
         return sourceView.renderView()
       }
-      return (
-        <div className="flex-1 flex items-center justify-center">
-          <Spinner size="lg" />
-        </div>
-      )
     }
 
     if (sidebar.selectedKb) {
@@ -589,18 +595,6 @@ function KnowledgeDocumentSession({
       )
     }
 
-    const rows =
-      sidebar.selectedGroupId === 'personal'
-        ? visibleKnowledgeBases.personalCreatedByMe
-        : sidebar.selectedGroupId === 'shared'
-          ? visibleKnowledgeBases.personalSharedWithMe
-          : sidebar.selectedGroupId === 'organization'
-            ? allModeKbsWithInfo.filter(kb => kb.namespace_level === 'organization')
-            : sidebar.selectedGroupId?.startsWith('group-')
-              ? allModeKbsWithInfo.filter(kb => kb.namespace === sidebar.selectedGroupId!.slice(6))
-              : sidebar.viewMode === 'groups'
-                ? allModeKbsWithInfo.filter(kb => kb.team_ids?.length)
-                : allModeKbsWithInfo
     const titleKey =
       sidebar.selectedGroupId === 'personal'
         ? 'created'

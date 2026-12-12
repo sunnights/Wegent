@@ -427,13 +427,14 @@ export function useKnowledgeSidebar({
 
   const visibleCounts = useMemo(() => {
     const rows = visibleKnowledgeBases.allWithGroupInfo
+    const groupCounts = new Map<string, number>()
+    for (const kb of rows) {
+      for (const name of kb.team_ids ?? []) {
+        groupCounts.set(name, (groupCounts.get(name) ?? 0) + 1)
+      }
+    }
     return {
-      groupCounts: new Map(
-        allGroupedData?.groups.map(group => [
-          group.group_name,
-          rows.filter(kb => kb.team_ids?.includes(group.group_name)).length,
-        ]) ?? []
-      ),
+      groupCounts,
       summary: {
         total_count: rows.length,
         personal_count: visibleKnowledgeBases.personalCreatedByMe.length,
@@ -441,7 +442,7 @@ export function useKnowledgeSidebar({
         organization_count: rows.filter(kb => kb.namespace_level === 'organization').length,
       },
     }
-  }, [allGroupedData, visibleKnowledgeBases])
+  }, [visibleKnowledgeBases])
 
   // Build groups list with KB counts
   const groups = useMemo((): KnowledgeGroup[] => {
@@ -483,8 +484,7 @@ export function useKnowledgeSidebar({
         type: 'group',
         name,
         displayName,
-        kbCount: visibleKnowledgeBases.allWithGroupInfo.filter(kb => kb.team_ids?.includes(name))
-          .length,
+        kbCount: visibleCounts.groupCounts.get(name) ?? 0,
       })
     })
 
@@ -834,14 +834,6 @@ export function useKnowledgeSidebar({
     [scope, recentKey]
   )
 
-  // Refresh all data
-  const refreshAll = useCallback(
-    async (throwOnError = false) => {
-      await loadInitialData(throwOnError)
-    },
-    [loadInitialData]
-  )
-
   return {
     // Favorites
     favorites,
@@ -905,7 +897,7 @@ export function useKnowledgeSidebar({
     hasLoaded,
     listRevision,
     // Refresh
-    refreshAll,
+    refreshAll: loadInitialData,
   }
 }
 

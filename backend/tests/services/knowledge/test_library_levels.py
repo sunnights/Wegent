@@ -154,19 +154,34 @@ def test_organization_names_follow_native_space_in_every_copy(
         group_id: ("organization", expected_name),
         company_id: ("company", None),
     }
+    assert [row.id for row in result.personal.created_by_me] == [private_id]
+    by_group = {
+        g.group_name: {kb.id for kb in g.knowledge_bases} for g in result.groups
+    }
+    assert by_group[origin.name] == {group_id}
+    assert by_group[recipient.name] == {private_id, group_id}
     assert set(expected) == {row.id for row in rows}
     for row in rows:
         assert (row.knowledge_level, row.organization_name) == expected[row.id]
 
 
-def test_level_query_count_does_not_grow_with_personal_libraries(
+@pytest.mark.parametrize("spaces", [0, 1, 11])
+def test_level_query_count_does_not_grow_with_libraries(
     test_db: Session,
+    spaces: int,
 ) -> None:
     owner = _create_user(test_db, "batch-level-owner")
+    namespace = "default"
+    if spaces:
+        space = _create_namespace(test_db, owner, "batch-company", level="organization")
+        _add_member(test_db, space, owner, GroupRole.Owner, owner.id)
+        namespace = space.name
     KnowledgeService.create_knowledge_base(
         test_db,
         owner.id,
-        KnowledgeBaseCreate.model_validate({"name": "initial-library"}),
+        KnowledgeBaseCreate.model_validate(
+            {"name": "initial-library", "namespace": namespace}
+        ),
     )
     statements: list[str] = []
 
@@ -186,17 +201,30 @@ def test_level_query_count_does_not_grow_with_personal_libraries(
         KnowledgeService.get_all_knowledge_bases_grouped(test_db, owner.id)
         initial_count = len(statements)
         for index in range(10):
+            if spaces > 1:
+                space = _create_namespace(
+                    test_db, owner, f"company-{index}", level="organization"
+                )
+                _add_member(test_db, space, owner, GroupRole.Owner, owner.id)
+                namespace = space.name
             KnowledgeService.create_knowledge_base(
                 test_db,
                 owner.id,
-                KnowledgeBaseCreate.model_validate({"name": f"batch-library-{index}"}),
+                KnowledgeBaseCreate.model_validate(
+                    {"name": f"batch-library-{index}", "namespace": namespace}
+                ),
             )
         statements.clear()
         response = KnowledgeService.get_all_knowledge_bases_grouped(test_db, owner.id)
         assert len(statements) <= initial_count
-        assert len(response.personal.created_by_me) == 11
+        rows = (
+            response.organization.knowledge_bases
+            if spaces
+            else response.personal.created_by_me
+        )
+        assert len(rows) == 11
         assert all(
-            kb.knowledge_level == "personal" for kb in response.personal.created_by_me
+            kb.knowledge_level == ("company" if spaces else "personal") for kb in rows
         )
     finally:
         event.remove(engine, "before_cursor_execute", capture)

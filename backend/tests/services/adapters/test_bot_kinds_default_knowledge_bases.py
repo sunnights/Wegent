@@ -11,6 +11,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import event
 
+import app.services.share  # noqa: F401 - register the native namespace resolver
 from app.models.kind import Kind
 from app.models.namespace import Namespace
 from app.models.resource_member import ResourceMember
@@ -275,6 +276,81 @@ def test_binding_matches_single_opening(test_db, bindings, requirement):
             test_db, [kb.id], viewer.id, "default"
         )
         assert (error is None) == expected
+
+
+def test_binding_combines_inherited_and_explicit_access(test_db, bindings):
+    viewer, libraries, _ = bindings
+    kb = libraries[3]
+    child = Namespace(name="platform/child", owner_user_id=kb.user_id, is_active=True)
+    test_db.add(child)
+    kb.namespace = child.name
+    kb.json = {"spec": {"directAccessRequirement": "edit"}}
+    direct = ResourceMember(
+        resource_type="KnowledgeBase",
+        resource_id=kb.id,
+        entity_type="user",
+        entity_id=str(viewer.id),
+        role="RestrictedAnalyst",
+        status="pending",
+    )
+    test_db.add(direct)
+    for status, allowed in [("pending", True), ("approved", False), ("rejected", True)]:
+        direct.status = status
+        test_db.flush()
+        assert can_directly_access_knowledge_base(test_db, kb.id, viewer.id) is allowed
+        error = default_knowledge_base_binding_error(
+            test_db, [libraries[0].id, kb.id], viewer.id, "default"
+        )
+        assert (error is None) is allowed
+
+
+def test_nested_share_and_direct_grant_resolve_independently(test_db, bindings):
+    viewer, libraries, _ = bindings
+    kb = libraries[3]
+    share = (
+        test_db.query(ResourceMember)
+        .filter_by(resource_type="KnowledgeBase", resource_id=kb.id)
+        .one()
+    )
+    parent = Namespace(name="recipient", owner_user_id=kb.user_id, is_active=True)
+    test_db.add(parent)
+    test_db.flush()
+    nested = ResourceMember(
+        resource_type="Namespace",
+        resource_id=parent.id,
+        entity_type="namespace",
+        entity_id=share.entity_id,
+        role="Reporter",
+        status="approved",
+    )
+    share.entity_id = str(parent.id)
+    direct = ResourceMember(
+        resource_type="KnowledgeBase",
+        resource_id=kb.id,
+        entity_type="user",
+        entity_id=str(viewer.id),
+        role="Developer",
+        status="pending",
+    )
+    test_db.add_all([nested, direct])
+    for requirement, status, allowed in [
+        ("read", "pending", True),
+        ("edit", "pending", False),
+        ("edit", "approved", True),
+        ("read", "revoked", False),
+    ]:
+        kb.json = {"spec": {"directAccessRequirement": requirement}}
+        if status == "revoked":
+            test_db.delete(nested)
+            test_db.delete(direct)
+        else:
+            direct.status = status
+        test_db.flush()
+        assert can_directly_access_knowledge_base(test_db, kb.id, viewer.id) is allowed
+        error = default_knowledge_base_binding_error(
+            test_db, [kb.id], viewer.id, parent.name
+        )
+        assert (error is None) is allowed
 
 
 def test_binding_checks_only_current_approved_team_shares(test_db, bindings):

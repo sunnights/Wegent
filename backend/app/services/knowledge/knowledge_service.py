@@ -60,7 +60,7 @@ from app.schemas.knowledge import (
     TeamKnowledgeGroup,
     TransferDocumentsResponse,
 )
-from app.schemas.namespace import GroupLevel, GroupRole
+from app.schemas.namespace import GroupLevel
 from app.services.group_permission import (
     get_effective_role_in_group,
     get_effective_roles_in_groups,
@@ -3314,12 +3314,17 @@ class KnowledgeService:
             )
         ]
 
-        # 3. Get all accessible groups with roles (single query)
-        from app.services.group_member_helper import get_user_groups_with_roles
+        # Keep all membership sources for company view roles below.
+        from app.services.group_member_helper import iter_user_groups_with_roles
 
-        accessible_groups_with_roles = get_user_groups_with_roles(db, user_id)
-        accessible_group_names = [g[0] for g in accessible_groups_with_roles]
-        group_roles: dict[str, str] = {g[0]: g[1] for g in accessible_groups_with_roles}
+        memberships = iter_user_groups_with_roles(db, user_id, deduplicate=False)
+        group_roles = {
+            name: role.value
+            for name, role in get_effective_roles_in_groups(
+                db, user_id, [row[0] for row in memberships], memberships=memberships
+            ).items()
+        }
+        accessible_group_names = list(group_roles)
 
         accessible_group_namespaces = {}
         if accessible_group_names:
@@ -3413,19 +3418,15 @@ class KnowledgeService:
             db, org_kbs, user_id, permission_context
         )
 
-        organization_namespaces = (
+        org_namespace = (
             db.query(Namespace)
             .filter(
                 Namespace.level == GroupLevel.organization.value,
                 Namespace.is_active == True,
             )
             .order_by(Namespace.id.asc())
-            .all()
+            .first()
         )
-        organization_namespace_map = {
-            namespace.name: namespace for namespace in organization_namespaces
-        }
-        org_namespace = organization_namespaces[0] if organization_namespaces else None
 
         # 6. Batch fetch metadata
         (
@@ -3513,13 +3514,23 @@ class KnowledgeService:
         )
         org_ns_name = org_namespace.name if org_namespace else None
 
-        def get_namespace_view_role(namespace_name: str, namespace_level: str) -> str:
+        # As in get_effective_role_in_group, nested namespace grants do not
+        # supply a view role. Keep the existing admin fallback in the resolver.
+        company_roles = get_effective_roles_in_groups(
+            db,
+            user_id,
+            list({kb.namespace for kb in org_kbs}),
+            memberships=[row for row in memberships if row[2] != "namespace"],
+        )
+
+        def get_namespace_view_role(namespace_name: str) -> str:
             view_role = get_view_role_in_group(
                 db,
                 user_id,
                 namespace_name,
                 user_role=user.role,
-                group_level=namespace_level,
+                group_level=GroupLevel.organization.value,
+                role_resolver=lambda _db, _user_id, name: company_roles.get(name),
             )
             return view_role.value if view_role is not None else BaseRole.Reporter.value
 
@@ -3537,10 +3548,7 @@ class KnowledgeService:
                     owner_user_map,
                     KnowledgeService._merge_roles(
                         shared_kb_roles.get(kb.id),
-                        get_namespace_view_role(
-                            kb.namespace,
-                            organization_namespace_map[kb.namespace].level,
-                        ),
+                        get_namespace_view_role(kb.namespace),
                     ),
                 )
                 for kb in org_kbs

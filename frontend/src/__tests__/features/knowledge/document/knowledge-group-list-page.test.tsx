@@ -946,9 +946,8 @@ it('keeps an unresolved ownership unknown instead of treating its share destinat
     />
   )
   expect(screen.getByTestId('kb-row-903')).toHaveTextContent('document.navigation.unknownOwnership')
-  expect(screen.getByTestId('kb-row-903')).not.toHaveTextContent(
-    'document.navigation.groupOwnership'
-  )
+  expect(screen.getByTestId('kb-row-903')).not.toHaveTextContent('Recipient group')
+  expect(screen.queryByTestId('knowledge-organization-link-903')).not.toBeInTheDocument()
 })
 
 it('shows share person display names while preserving group source labels', () => {
