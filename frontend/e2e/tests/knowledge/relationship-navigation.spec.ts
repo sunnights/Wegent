@@ -678,22 +678,34 @@ creationTest(
     })
     creation.contexts.add(context)
     const teammate = await context.newPage()
-    const roles = teammate.waitForResponse(response => {
-      const url = new URL(response.url())
-      return (
-        url.pathname === '/api/groups' &&
-        url.searchParams.get('limit') === '100' &&
-        response.request().method() === 'GET'
-      )
+    await creationTest.step('Load teammate namespace roles from GET /api/groups', async () => {
+      const [roles] = await Promise.all([
+        teammate.waitForResponse(
+          response => {
+            const url = new URL(response.url())
+            return (
+              url.pathname === '/api/groups' &&
+              url.searchParams.get('limit') === '100' &&
+              response.request().method() === 'GET'
+            )
+          },
+          { timeout: 10_000 }
+        ),
+        teammate.goto('/knowledge?type=document'),
+      ])
+      expect(roles.ok(), `Teammate namespace roles returned HTTP ${roles.status()}`).toBeTruthy()
     })
-    await teammate.goto('/knowledge?type=document')
-    expect((await roles).ok()).toBeTruthy()
     await selectKnowledgeLevel(teammate, 'organization')
     await teammate.getByTestId('create-kb-button').click()
-    const dialog = teammate.getByRole('dialog')
-    await expect(dialog).toBeVisible()
-    await expect(dialog.getByRole('status')).toHaveCount(0)
-    await expect(dialog.getByTestId('retry-creation-locations')).toHaveCount(0)
+    const dialog = teammate.getByTestId('create-kb-dialog')
+    await expect(dialog, 'Teammate creation dialog opens').toBeVisible({ timeout: 5_000 })
+    await expect(dialog.getByRole('status'), 'Creation locations finish loading').toHaveCount(0, {
+      timeout: 5_000,
+    })
+    await expect(
+      dialog.getByTestId('retry-creation-locations'),
+      'Creation locations load without a retry'
+    ).toHaveCount(0, { timeout: 3_000 })
     await teammate.getByTestId('group-selector').click()
     await teammate.getByTestId('create-space-search').fill(name)
     await expect(teammate.getByTestId('create-space-option-group-' + name)).toHaveCount(0)
