@@ -19,6 +19,7 @@ import { useUser } from '@/features/common/UserContext'
 import { documentViewOf } from '@/types/knowledge'
 import type {
   KnowledgeBase,
+  KnowledgeLevel,
   AllGroupedKnowledgeResponse,
   KnowledgeBaseWithGroupInfo,
   KbGroupInfo,
@@ -102,8 +103,8 @@ export interface UseKnowledgeSidebarReturn {
   // View mode
   viewMode: ViewMode
   selectAll: () => void
-  filterGroupId: string | null
-  setFilterGroupId: (groupId: string | null) => void
+  filterLevel: KnowledgeLevel | null
+  setFilterLevel: (level: KnowledgeLevel | null) => void
 
   // Raw KBs for navigation and ID lookups
   allKnowledgeBases: KnowledgeBase[]
@@ -130,7 +131,7 @@ export interface UseKnowledgeSidebarReturn {
   listRevision: number
   hasLoaded: boolean
   // Refresh
-  refreshAll: () => Promise<void>
+  refreshAll: (throwOnError?: boolean) => Promise<void>
 }
 
 /**
@@ -166,6 +167,8 @@ function toKnowledgeBase(kb: KnowledgeBaseWithGroupInfo): KnowledgeBase {
     description: kb.description,
     user_id: kb.user_id,
     namespace: kb.namespace,
+    knowledge_level: kb.knowledge_level,
+    organization_name: kb.organization_name,
     document_count: kb.document_count,
     is_active: true,
     summary_enabled: false,
@@ -283,7 +286,7 @@ export function useKnowledgeSidebar({
 
   // View mode state
   const [viewMode, setViewMode] = useState<ViewMode>('all')
-  const [filterGroupId, setFilterGroupId] = useState<string | null>(null)
+  const [filterLevel, setFilterLevel] = useState<KnowledgeLevel | null>(null)
 
   if (stateScope !== scope) {
     viewSaves.current = new Map()
@@ -299,7 +302,7 @@ export function useKnowledgeSidebar({
     setSelectedGroupId(null)
     setSelectedSourceViewId(null)
     setViewMode('all')
-    setFilterGroupId(null)
+    setFilterLevel(null)
     setFavorites([])
     setRecentAccessItems(loadRecentAccess(recentKey))
     setIsLoading(true)
@@ -308,32 +311,38 @@ export function useKnowledgeSidebar({
     setLoadError(null)
   }
 
-  const loadInitialData = useCallback(async () => {
-    if (scopeRef.current !== scope) return
-    const request = ++requestRef.current
-    const readRevision = savedViews.current.revision
-    const current = () => scopeRef.current === scope && requestRef.current === request
-    setIsLoading(true)
-    setLoadError(null)
-    try {
-      const response = await knowledgeBaseApi.getAllGrouped()
-      if (!current()) return
-      setAllGroupedData(
-        mapGroupedLibraries(response, kb => preserveSavedView(kb, savedViews.current, readRevision))
-      )
-      setHasLoaded(true)
-      setListRevision(value => value + 1)
-      const ids = new Set(collectNavigationKnowledge(response).map(kb => kb.id))
-      if (latestSelectedKbIdRef.current !== null && !ids.has(latestSelectedKbIdRef.current))
-        latestSelectedKbIdRef.current = null
-      setSelectedKb(prev => (prev && ids.has(prev.id) ? prev : null))
-      setSelectedKbId(prev => (prev !== null && ids.has(prev) ? prev : null))
-    } catch (error) {
-      if (current()) setLoadError(error instanceof Error ? error.message : String(error))
-    } finally {
-      if (current()) setIsLoading(false)
-    }
-  }, [scope])
+  const loadInitialData = useCallback(
+    async (throwOnError = false) => {
+      if (scopeRef.current !== scope) return
+      const request = ++requestRef.current
+      const readRevision = savedViews.current.revision
+      const current = () => scopeRef.current === scope && requestRef.current === request
+      setIsLoading(true)
+      setLoadError(null)
+      try {
+        const response = await knowledgeBaseApi.getAllGrouped()
+        if (!current()) return
+        setAllGroupedData(
+          mapGroupedLibraries(response, kb =>
+            preserveSavedView(kb, savedViews.current, readRevision)
+          )
+        )
+        setHasLoaded(true)
+        setListRevision(value => value + 1)
+        const ids = new Set(collectNavigationKnowledge(response).map(kb => kb.id))
+        if (latestSelectedKbIdRef.current !== null && !ids.has(latestSelectedKbIdRef.current))
+          latestSelectedKbIdRef.current = null
+        setSelectedKb(prev => (prev && ids.has(prev.id) ? prev : null))
+        setSelectedKbId(prev => (prev !== null && ids.has(prev) ? prev : null))
+      } catch (error) {
+        if (current()) setLoadError(error instanceof Error ? error.message : String(error))
+        if (throwOnError === true) throw error
+      } finally {
+        if (current()) setIsLoading(false)
+      }
+    },
+    [scope]
+  )
 
   useEffect(() => {
     if (user) void loadInitialData()
@@ -744,7 +753,7 @@ export function useKnowledgeSidebar({
     setSelectedSourceViewId(null)
     setSelectedKb(null)
     setViewMode('group')
-    setFilterGroupId(groupId.startsWith('group-') ? groupId : null)
+    setFilterLevel(null)
   }, [])
 
   const selectAll = useCallback(() => {
@@ -754,7 +763,7 @@ export function useKnowledgeSidebar({
     setSelectedSourceViewId(null)
     setSelectedKb(null)
     setViewMode('all')
-    setFilterGroupId(null)
+    setFilterLevel(null)
   }, [])
 
   const selectGroups = useCallback(() => {
@@ -764,7 +773,7 @@ export function useKnowledgeSidebar({
     setSelectedSourceViewId(null)
     setSelectedKb(null)
     setViewMode('groups')
-    setFilterGroupId(null)
+    setFilterLevel(null)
   }, [])
 
   const selectSourceView = useCallback((sourceViewId: string) => {
@@ -774,7 +783,7 @@ export function useKnowledgeSidebar({
     setSelectedSourceViewId(sourceViewId)
     setSelectedKb(null)
     setViewMode('source')
-    setFilterGroupId(null)
+    setFilterLevel(null)
   }, [])
 
   const clearSelection = useCallback(() => {
@@ -784,7 +793,7 @@ export function useKnowledgeSidebar({
     setSelectedGroupId(null)
     setSelectedSourceViewId(null)
     setViewMode('all')
-    setFilterGroupId(null)
+    setFilterLevel(null)
   }, [])
 
   const removeInaccessibleKnowledgeBase = useCallback(
@@ -826,9 +835,12 @@ export function useKnowledgeSidebar({
   )
 
   // Refresh all data
-  const refreshAll = useCallback(async () => {
-    await loadInitialData()
-  }, [loadInitialData])
+  const refreshAll = useCallback(
+    async (throwOnError = false) => {
+      await loadInitialData(throwOnError)
+    },
+    [loadInitialData]
+  )
 
   return {
     // Favorites
@@ -871,8 +883,8 @@ export function useKnowledgeSidebar({
     // View mode
     viewMode,
     selectAll,
-    filterGroupId,
-    setFilterGroupId,
+    filterLevel,
+    setFilterLevel,
 
     // Raw KBs for navigation and ID lookups
     allKnowledgeBases,

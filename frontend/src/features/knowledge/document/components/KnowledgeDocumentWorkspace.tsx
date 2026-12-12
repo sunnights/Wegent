@@ -171,6 +171,7 @@ function KnowledgeDocumentSession({
   const sourceViews = useKnowledgeSourceViews()
   const namespaceRoles = useNamespaceRoleState()
   const namespaceRoleMap = namespaceRoles.roleMap
+  const refreshNamespaceRoles = namespaceRoles.refresh
   const selectedSpace = sidebar.groups.find(group => group.id === sidebar.selectedGroupId)
   const canCreateInSelectedSpace =
     selectedSpace &&
@@ -338,7 +339,6 @@ function KnowledgeDocumentSession({
         }),
     }))
   }, [sidebar.groups, namespaceRoleMap, namespaceRoles.groups])
-  const refreshCreationGroups = namespaceRoles.refresh
 
   // Dialog management
   const dialogs = useKnowledgeBaseDialogs({
@@ -347,6 +347,9 @@ function KnowledgeDocumentSession({
   })
 
   const { refreshAll } = sidebar
+  const refreshCreationGroups = useCallback(async () => {
+    await Promise.all([refreshAll(true), refreshNamespaceRoles()])
+  }, [refreshAll, refreshNamespaceRoles])
   // Closing the dialog preserves the owner of writes that are still in flight.
   const permissionResource = accessKbId ?? sidebar.selectedKbId
   const permissionOwner = useRef({ kbId: permissionResource, version: 0 })
@@ -466,14 +469,6 @@ function KnowledgeDocumentSession({
     },
     [sidebar]
   )
-
-  const availableGroups = useMemo(() => {
-    return sidebar.groups.map(g => ({
-      id: g.id,
-      name: g.name,
-      displayName: g.displayName,
-    }))
-  }, [sidebar.groups])
 
   const allModeKbsWithInfo = visibleKnowledgeBases.allWithGroupInfo
 
@@ -601,9 +596,11 @@ function KnowledgeDocumentSession({
           ? visibleKnowledgeBases.personalSharedWithMe
           : sidebar.selectedGroupId === 'organization'
             ? allModeKbsWithInfo.filter(kb => kb.namespace_level === 'organization')
-            : sidebar.viewMode === 'groups'
-              ? allModeKbsWithInfo.filter(kb => kb.team_ids?.length)
-              : allModeKbsWithInfo
+            : sidebar.selectedGroupId?.startsWith('group-')
+              ? allModeKbsWithInfo.filter(kb => kb.namespace === sidebar.selectedGroupId!.slice(6))
+              : sidebar.viewMode === 'groups'
+                ? allModeKbsWithInfo.filter(kb => kb.team_ids?.length)
+                : allModeKbsWithInfo
     const titleKey =
       sidebar.selectedGroupId === 'personal'
         ? 'created'
@@ -648,12 +645,9 @@ function KnowledgeDocumentSession({
         canManageKb={canManageKbInList}
         onToggleFavorite={handleToggleFavorite}
         isFavorite={isFavorite}
-        getKbGroupInfo={sidebar.getKbGroupInfo}
         isAllMode
-        showCompanySpace={sidebar.viewMode === 'all'}
-        filterGroupId={sidebar.filterGroupId}
-        onFilterGroupChange={sidebar.setFilterGroupId}
-        availableGroups={availableGroups.filter(g => g.id.startsWith('group-'))}
+        filterLevel={sidebar.filterLevel}
+        onFilterLevelChange={sidebar.setFilterLevel}
         onMigrateKb={kb => {
           const full = sidebar.allKnowledgeBases.find(k => k.id === kb.id)
           if (full) dialogs.setMigratingKb(full)
