@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sqlalchemy import String, and_, cast, func, or_
+from sqlalchemy.dialects.mysql import BINARY
 from sqlalchemy.orm import Query, Session
 from sqlalchemy.sql import ColumnElement
 
@@ -608,10 +609,13 @@ def knowledge_base_json_text(db: Session, path: str):
 
 def approved_group_shares(db: Session, groups: Collection[str]) -> Query:
     """Select approved library-to-team relationships within the user's groups."""
+    # MySQL CAST AS CHAR inherits the connection collation, which may differ
+    # from entity_id. Compare exact decimal bytes and keep entity_id indexed.
+    namespace_id = cast(Namespace.id, String().with_variant(BINARY(), "mysql"))
     return (
         _approved_members(db)
         .with_entities(ResourceMember.resource_id, Namespace.name)
-        .filter(ResourceMember.entity_id == cast(Namespace.id, String))
+        .filter(ResourceMember.entity_id == namespace_id)
         .filter(
             ResourceMember.entity_type == "namespace",
             Namespace.is_active.is_(True),
