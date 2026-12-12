@@ -1029,7 +1029,6 @@
       "sort": {
         "name": "名称",
         "group": "所在空间",
-        "permission": "权限",
         "created": "创建时间",
         "updated": "更新时间"
       },

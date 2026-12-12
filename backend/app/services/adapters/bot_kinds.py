@@ -33,11 +33,7 @@ from app.services.adapters.task_kinds.running_tasks import get_running_tasks_for
 from app.services.base import BaseService
 from app.services.capability_lookup import ExecutionCapabilityLookup
 from app.services.group_permission import check_group_permission
-from app.services.knowledge.catalog import (
-    KnowledgeCatalogFilters,
-    list_knowledge_catalog,
-)
-from app.services.knowledge.knowledge_service import KnowledgeService
+from app.services.knowledge.catalog import get_binding_access_ids
 from app.services.project_agent_teams import SHELL_TO_RUNTIME
 from app.services.skill_binding_policy import (
     SkillBindingPolicy,
@@ -231,38 +227,15 @@ class BotKindsService(BaseService[Kind, BotCreate, BotUpdate]):
         if not refs:
             return
 
-        inaccessible_refs = [
-            ref.name
-            for ref in refs
-            if not KnowledgeService.can_directly_access_knowledge_base(
-                db,
-                ref.id,
-                user_id,
-            )
-        ]
-        if inaccessible_refs:
+        ids = {ref.id for ref in refs}
+        accessible, eligible = get_binding_access_ids(db, user_id, ids, namespace)
+        if ids != accessible:
             raise HTTPException(
                 status_code=400,
                 detail="Default knowledge bases are not directly accessible",
             )
 
-        if namespace == "default":
-            return
-
-        candidate_ids = tuple(ref.id for ref in refs)
-        eligible = list_knowledge_catalog(
-            db,
-            user_id,
-            KnowledgeCatalogFilters(
-                binding_group=namespace,
-                candidate_ids=candidate_ids,
-                limit=len(candidate_ids),
-            ),
-        )
-        allowed_ids = {kb.id for kb in eligible.items}
-
-        invalid_refs = [ref.name for ref in refs if ref.id not in allowed_ids]
-        if invalid_refs:
+        if ids != eligible:
             raise HTTPException(
                 status_code=400,
                 detail=(

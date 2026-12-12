@@ -17,8 +17,8 @@ from app.services.adapters.bot_kinds import BotKindsService
 @pytest.fixture(autouse=True)
 def allow_direct_knowledge_base_access():
     with patch(
-        "app.services.adapters.bot_kinds.KnowledgeService.can_directly_access_knowledge_base",
-        return_value=True,
+        "app.services.adapters.bot_kinds.get_binding_access_ids",
+        side_effect=lambda db, user_id, ids, namespace: (ids, ids),
     ):
         yield
 
@@ -40,8 +40,8 @@ def test_default_knowledge_base_binding_requires_direct_access():
     service = BotKindsService(Kind)
 
     with patch(
-        "app.services.adapters.bot_kinds.KnowledgeService.can_directly_access_knowledge_base",
-        return_value=False,
+        "app.services.adapters.bot_kinds.get_binding_access_ids",
+        return_value=(set(), set()),
     ):
         with pytest.raises(HTTPException, match="not directly accessible"):
             service._validate_default_knowledge_bases(
@@ -228,12 +228,10 @@ def test_create_with_user_rejects_non_group_knowledge_bases_for_group_bots():
     duplicate_check_query.first.return_value = None
     db.query.return_value = duplicate_check_query
 
-    catalog_page = SimpleNamespace(items=[])
-
     with patch.object(service, "_encrypt_agent_config", return_value={}):
         with patch(
-            "app.services.adapters.bot_kinds.list_knowledge_catalog",
-            return_value=catalog_page,
+            "app.services.adapters.bot_kinds.get_binding_access_ids",
+            return_value=({101}, set()),
         ):
             with patch(
                 "app.services.adapters.bot_kinds.get_shell_info_by_name",
@@ -325,11 +323,9 @@ def test_update_with_user_rejects_non_group_knowledge_bases_for_group_bots():
     query.first.return_value = bot
     db.query.return_value = query
 
-    catalog_page = SimpleNamespace(items=[])
-
     with patch(
-        "app.services.adapters.bot_kinds.list_knowledge_catalog",
-        return_value=catalog_page,
+        "app.services.adapters.bot_kinds.get_binding_access_ids",
+        return_value=({101}, set()),
     ):
         with patch("app.services.adapters.bot_kinds.flag_modified"):
             with patch.object(

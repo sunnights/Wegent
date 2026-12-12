@@ -135,23 +135,8 @@ export interface KnowledgeGroupListPageProps {
   canMigrate?: (kb: KbDataItem) => boolean
 }
 
-type SortBy = 'name' | 'created' | 'updated' | 'group' | 'permission'
+type SortBy = 'name' | 'created' | 'updated' | 'group'
 type SortOrder = 'asc' | 'desc'
-
-/** Role priority for sorting (lower number = higher priority) */
-const ROLE_PRIORITY: Record<string, number> = {
-  Owner: 1,
-  Maintainer: 2,
-  Developer: 3,
-  Reporter: 4,
-  RestrictedAnalyst: 5,
-}
-
-/** Get role priority for sorting */
-function getRolePriority(role: string | null | undefined): number {
-  if (!role) return 999 // No role = lowest priority
-  return ROLE_PRIORITY[role] ?? 999
-}
 
 /** Format date time: current year shows "x月xx日 xx:xx", previous years show "xxxx年x月xx日 xx:xx" */
 function formatDateTime(dateStr: string | undefined, locale: string): string {
@@ -231,7 +216,7 @@ export function KnowledgeGroupListPage({
   const { t } = useTranslation('knowledge')
   const [search, setSearch] = useState('')
   const resultHeadingRef = useRef<HTMLHeadingElement>(null)
-  const [requestedSort, setSortBy] = useState<SortBy>('created')
+  const [sortBy, setSortBy] = useState<SortBy>('created')
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
   const [category, setCategory] = useState<KnowledgeBaseCategory>('all')
   const searchQuery = search.trim().toLocaleLowerCase()
@@ -280,11 +265,8 @@ export function KnowledgeGroupListPage({
     [category]
   )
 
-  const getKbRole = getListedPermission
   const showPermissionInfo = dataSource.some(kb => getListedPermission(kb) !== null)
   const catalogEnabled = catalogAccountId !== undefined
-  const canSortByPermission = !catalogEnabled && showPermissionInfo
-  const sortBy = requestedSort === 'permission' && !canSortByPermission ? 'created' : requestedSort
   const catalog = useKnowledgeCatalog(
     {
       query: search,
@@ -303,7 +285,7 @@ export function KnowledgeGroupListPage({
                 ? 'organization'
                 : 'group',
       space_namespace: spaceFilter?.startsWith('group-') ? spaceFilter.slice(6) : undefined,
-      sort_by: sortBy === 'permission' ? 'created' : sortBy,
+      sort_by: sortBy,
       ascending: sortOrder === 'asc',
     },
     catalogEnabled ? catalogAccountId : undefined,
@@ -339,9 +321,6 @@ export function KnowledgeGroupListPage({
               comparison = groupA.localeCompare(groupB)
             }
             break
-          case 'permission':
-            comparison = getRolePriority(getKbRole(a.kb)) - getRolePriority(getKbRole(b.kb))
-            break
           default:
             comparison = 0
         }
@@ -350,7 +329,7 @@ export function KnowledgeGroupListPage({
 
       return withTimestamps.map(item => item.kb)
     },
-    [sortBy, sortOrder, getKbGroupInfo, getKbRole]
+    [sortBy, sortOrder, getKbGroupInfo]
   )
 
   // Facet counts and rows share one deduplicated scope before the team filter.
@@ -726,18 +705,16 @@ export function KnowledgeGroupListPage({
               collisionPadding={8}
               className="max-h-[min(16rem,var(--radix-select-content-available-height))]"
             >
-              {(['name', 'group', 'permission', 'created', 'updated'] as SortBy[])
-                .filter(value => value !== 'permission' || canSortByPermission)
-                .map(value => (
-                  <SelectItem
-                    key={value}
-                    value={value}
-                    className="min-h-11"
-                    data-testid={`knowledge-sort-option-${value}`}
-                  >
-                    {t('document.navigation.sort.' + value)}
-                  </SelectItem>
-                ))}
+              {(['name', 'group', 'created', 'updated'] as SortBy[]).map(value => (
+                <SelectItem
+                  key={value}
+                  value={value}
+                  className="min-h-11"
+                  data-testid={`knowledge-sort-option-${value}`}
+                >
+                  {t('document.navigation.sort.' + value)}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <Button

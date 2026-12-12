@@ -45,6 +45,7 @@ export function toCatalogKnowledgeBaseOption(
 
 const NO_INVALID_KNOWLEDGE_BASES: ReadonlySet<number> = new Set()
 const VALIDATION_PAGE_SIZE = 50
+const VALIDATION_CONCURRENCY = 2
 
 export interface KnowledgeBindingValidation {
   status: 'pending' | 'ready' | 'failed'
@@ -96,28 +97,31 @@ export function useKnowledgeBindingValidation(
     if (key === null) return
     const ids = idKey.split(',').map(Number)
     const controller = new AbortController()
-    const requests = []
-    for (let index = 0; index < ids.length; index += VALIDATION_PAGE_SIZE) {
-      requests.push(
-        getKnowledgeCatalogPage(
+    const validIds = new Set<number>()
+    let next = 0
+    const validate = async () => {
+      while (!controller.signal.aborted && next < ids.length) {
+        const start = next
+        next += VALIDATION_PAGE_SIZE
+        const page = await getKnowledgeCatalogPage(
           {
             query: '',
             category: 'all',
             include_code: true,
             space_level: organizationOnly ? 'organization' : undefined,
             binding_group: bindingGroup,
-            candidate_ids: ids.slice(index, index + VALIDATION_PAGE_SIZE),
+            candidate_ids: ids.slice(start, next),
             ids_only: true,
           },
           0,
           controller.signal
         )
-      )
+        for (const row of page.items) validIds.add(row.id)
+      }
     }
-    Promise.all(requests)
-      .then(pages => {
+    Promise.all(Array.from({ length: VALIDATION_CONCURRENCY }, validate))
+      .then(() => {
         if (controller.signal.aborted) return
-        const validIds = new Set(pages.flatMap(page => page.items.map(row => row.id)))
         setValidation({
           scope,
           key,
@@ -127,6 +131,7 @@ export function useKnowledgeBindingValidation(
       })
       .catch(() => {
         if (controller.signal.aborted) return
+        controller.abort()
         setValidation(previous => ({
           scope,
           key,

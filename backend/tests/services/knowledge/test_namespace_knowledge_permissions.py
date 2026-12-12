@@ -32,6 +32,7 @@ from app.schemas.namespace import GroupRole
 from app.services.knowledge import catalog_providers, knowledge_visibility_query
 from app.services.knowledge.catalog import (
     KnowledgeCatalogFilters,
+    get_binding_access_ids,
     get_catalog_navigation,
     get_knowledge_catalog_response,
     list_knowledge_catalog,
@@ -2142,6 +2143,26 @@ def test_kb_shown_in_all_target_groups_via_namespace_entity(
         entity_type="namespace",
         entity_id=str(group_b.id),
     )
+    native_id = KnowledgeService.create_knowledge_base(
+        test_db, owner.id, KnowledgeBaseCreate(name="native", namespace=group_a.name)
+    )
+    knowledge_share_service.add_member(
+        test_db,
+        resource_id=native_id,
+        current_user_id=owner.id,
+        target_user_id=0,
+        role=MemberRole.Reporter,
+        entity_type="namespace",
+        entity_id=str(group_b.id),
+    )
+    navigation = get_catalog_navigation(
+        test_db, member.id, include_counts=True, include_code=True
+    )
+    assert navigation.summary.total_count == 3
+    assert {g.group_name: g.kb_count for g in navigation.groups} == {
+        group_a.name: 2,
+        group_b.name: 3,
+    }
     for group, expected_ids in (
         (group_a, {knowledge_base_id}),
         (group_b, {knowledge_base_id, secondary_only_id}),
@@ -2153,6 +2174,23 @@ def test_kb_shown_in_all_target_groups_via_namespace_entity(
         )
         assert {item.id for item in page.items} == expected_ids
         assert page.total == len(expected_ids)
+        directory = get_knowledge_catalog_response(
+            test_db,
+            member.id,
+            KnowledgeCatalogFilters(space_level="group", space_namespace=group.name),
+        )
+        expected = expected_ids | {native_id}
+        accessible, eligible = get_binding_access_ids(
+            test_db,
+            member.id,
+            {native_id, knowledge_base_id, secondary_only_id, -1},
+            group.name,
+        )
+        assert accessible == {native_id, knowledge_base_id, secondary_only_id}
+        assert eligible == expected
+        assert {item.id for item in directory.items} == expected
+        assert directory.total == directory.space_counts[group.name] == len(expected)
+        assert directory.level_counts == {"personal": 2, "group": 1}
 
 
 @pytest.mark.unit

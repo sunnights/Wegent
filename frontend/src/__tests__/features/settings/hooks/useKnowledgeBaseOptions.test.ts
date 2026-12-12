@@ -99,3 +99,39 @@ test('keeps save blocked while retained bindings wait for the current user', asy
   await waitFor(() => expect(result.current).toMatchObject({ status: 'ready', blocksSave: true }))
   expect(result.current.invalidIds.has(126)).toBe(true)
 })
+
+test('limits concurrent validation and retries every batch after a failure', async () => {
+  const ids = Array.from({ length: 151 }, (_, index) => index + 1)
+  const fetchPage = jest.mocked(getKnowledgeCatalogPage)
+  let reject!: (error: Error) => void
+  fetchPage
+    .mockReset()
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail
+        })
+    )
+    .mockImplementation(() => new Promise(() => {}))
+  const { result } = renderHook(() => useKnowledgeBindingValidation(ids, 1, 'team', false))
+  expect(fetchPage).toHaveBeenCalledTimes(2)
+  await act(async () => reject(new Error('offline')))
+  expect(result.current).toMatchObject({ status: 'failed', blocksSave: true })
+  fetchPage.mockImplementation(
+    async filters =>
+      ({
+        items: (filters.candidate_ids ?? []).filter(id => id !== 151).map(id => ({ id })),
+        total: null,
+        returned_count: 0,
+        limit: 50,
+        offset: 0,
+        has_more: false,
+        space_counts: {},
+        organization_count: 0,
+      }) as KnowledgeCatalogPage
+  )
+  act(() => result.current.retry())
+  await waitFor(() => expect(result.current.status).toBe('ready'))
+  expect(result.current.invalidIds).toEqual(new Set([151]))
+  expect(result.current.blocksSave).toBe(true)
+})

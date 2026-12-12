@@ -1029,7 +1029,6 @@
       "sort": {
         "name": "Name",
         "group": "Space",
-        "permission": "Permission",
         "created": "Created time",
         "updated": "Updated time"
       },

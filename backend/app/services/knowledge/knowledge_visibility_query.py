@@ -7,7 +7,7 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import and_, func, or_
+from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Session
 
 from app.models.kind import Kind
@@ -28,6 +28,7 @@ from app.services.external_entity_resolver import (
 from app.services.group_permission import (
     get_effective_role_in_group,
     get_effective_roles_in_groups,
+    get_user_group_roles,
     get_user_groups,
 )
 
@@ -72,13 +73,12 @@ def build_direct_access_query_context(
 ) -> DirectAccessPermissionContext:
     """Load non-relational permission inputs for a direct-access query."""
     user = _get_user_or_raise(db, user_id)
-    groups = get_user_groups(db, user_id)
+    roles = get_user_group_roles(db, user_id)
+    groups = list(roles)
     organization_names = _get_organization_names(db)
-    group_roles = get_effective_roles_in_groups(
-        db,
-        user_id,
-        [name for name in groups if name not in organization_names],
-    )
+    group_roles = {
+        name: role for name, role in roles.items() if name not in organization_names
+    }
     return DirectAccessPermissionContext(
         user=user,
         accessible_groups=frozenset(groups),
@@ -439,11 +439,14 @@ def _role_condition(
 
 
 def get_manageable_knowledge_base_ids(
-    db: Session, user_id: int, candidate_ids: list[int]
+    db: Session,
+    user_id: int,
+    candidate_ids: list[int],
+    context: DirectAccessPermissionContext | None = None,
 ) -> set[int]:
     if not candidate_ids:
         return set()
-    context = build_direct_access_query_context(
+    context = context or build_direct_access_query_context(
         db, user_id, candidate_ids=candidate_ids
     )
     query = db.query(Kind.id).filter(
@@ -601,6 +604,30 @@ def knowledge_base_json_text(db: Session, path: str):
     return func.coalesce(value, "")
 
 
+def approved_group_shares(db: Session, groups):
+    """Select approved library-to-team relationships within the user's groups."""
+    return (
+        _approved_members(db)
+        .with_entities(ResourceMember.resource_id, Namespace.name)
+        .filter(ResourceMember.entity_id == cast(Namespace.id, String))
+        .filter(
+            ResourceMember.entity_type == "namespace",
+            Namespace.is_active.is_(True),
+            Namespace.name.in_(groups),
+        )
+    )
+
+
+def group_library_condition(db: Session, group_name: str):
+    return or_(
+        Kind.namespace == group_name,
+        approved_group_shares(db, [group_name])
+        .filter(ResourceMember.resource_id == Kind.id)
+        .correlate(Kind)
+        .exists(),
+    )
+
+
 def filter_knowledge_bases_for_agent_group(
     db: Session,
     query,
@@ -610,21 +637,7 @@ def filter_knowledge_bases_for_agent_group(
     """Keep company libraries plus those belonging or shared to the source group."""
     conditions = [Kind.namespace.in_(context.organization_names)]
     if group_name in context.accessible_groups:
-        conditions.append(Kind.namespace == group_name)
-        namespace_id = (
-            db.query(Namespace.id)
-            .filter(Namespace.name == group_name, Namespace.is_active.is_(True))
-            .scalar()
-        )
-        if namespace_id is not None:
-            conditions.append(
-                _approved_member_query(db)
-                .filter(
-                    ResourceMember.entity_type == "namespace",
-                    ResourceMember.entity_id == str(namespace_id),
-                )
-                .exists()
-            )
+        conditions.append(group_library_condition(db, group_name))
     return query.filter(or_(*conditions))
 
 
@@ -682,9 +695,12 @@ def _shared_access_condition(
 
 
 def _approved_member_query(db: Session):
+    return _approved_members(db).filter(ResourceMember.resource_id == Kind.id)
+
+
+def _approved_members(db: Session):
     return db.query(ResourceMember.id).filter(
         ResourceMember.resource_type.in_(KNOWLEDGE_BASE_RESOURCE_TYPE_VALUES),
-        ResourceMember.resource_id == Kind.id,
         ResourceMember.status.in_(APPROVED_MEMBER_STATUS_VALUES),
     )
 
