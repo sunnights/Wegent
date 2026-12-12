@@ -131,7 +131,7 @@ export interface UseKnowledgeSidebarReturn {
   listRevision: number
   hasLoaded: boolean
   // Refresh
-  refreshAll: (throwOnError?: boolean) => Promise<void>
+  refreshAll: () => Promise<void>
 }
 
 /**
@@ -311,38 +311,32 @@ export function useKnowledgeSidebar({
     setLoadError(null)
   }
 
-  const loadInitialData = useCallback(
-    async (throwOnError = false) => {
-      if (scopeRef.current !== scope) return
-      const request = ++requestRef.current
-      const readRevision = savedViews.current.revision
-      const current = () => scopeRef.current === scope && requestRef.current === request
-      setIsLoading(true)
-      setLoadError(null)
-      try {
-        const response = await knowledgeBaseApi.getAllGrouped()
-        if (!current()) return
-        setAllGroupedData(
-          mapGroupedLibraries(response, kb =>
-            preserveSavedView(kb, savedViews.current, readRevision)
-          )
-        )
-        setHasLoaded(true)
-        setListRevision(value => value + 1)
-        const ids = new Set(collectNavigationKnowledge(response).map(kb => kb.id))
-        if (latestSelectedKbIdRef.current !== null && !ids.has(latestSelectedKbIdRef.current))
-          latestSelectedKbIdRef.current = null
-        setSelectedKb(prev => (prev && ids.has(prev.id) ? prev : null))
-        setSelectedKbId(prev => (prev !== null && ids.has(prev) ? prev : null))
-      } catch (error) {
-        if (current()) setLoadError(error instanceof Error ? error.message : String(error))
-        if (throwOnError === true) throw error
-      } finally {
-        if (current()) setIsLoading(false)
-      }
-    },
-    [scope]
-  )
+  const loadInitialData = useCallback(async () => {
+    if (scopeRef.current !== scope) return
+    const request = ++requestRef.current
+    const readRevision = savedViews.current.revision
+    const current = () => scopeRef.current === scope && requestRef.current === request
+    setIsLoading(true)
+    setLoadError(null)
+    try {
+      const response = await knowledgeBaseApi.getAllGrouped()
+      if (!current()) return
+      setAllGroupedData(
+        mapGroupedLibraries(response, kb => preserveSavedView(kb, savedViews.current, readRevision))
+      )
+      setHasLoaded(true)
+      setListRevision(value => value + 1)
+      const ids = new Set(collectNavigationKnowledge(response).map(kb => kb.id))
+      if (latestSelectedKbIdRef.current !== null && !ids.has(latestSelectedKbIdRef.current))
+        latestSelectedKbIdRef.current = null
+      setSelectedKb(prev => (prev && ids.has(prev.id) ? prev : null))
+      setSelectedKbId(prev => (prev !== null && ids.has(prev) ? prev : null))
+    } catch (error) {
+      if (current()) setLoadError(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (current()) setIsLoading(false)
+    }
+  }, [scope])
 
   useEffect(() => {
     if (user) void loadInitialData()

@@ -166,13 +166,13 @@ describe('relationship navigation and scoped requests', () => {
     localStorage.clear()
     mockGetAllGrouped.mockReset()
   })
-  it('reports a requested refresh failure while preserving the loaded locations', async () => {
+  it('keeps refresh failures local to the list and preserves loaded libraries', async () => {
     mockGetAllGrouped.mockResolvedValueOnce(dataset())
     const { result } = renderHook(() => useKnowledgeSidebar())
     await waitFor(() => expect(result.current.hasLoaded).toBe(true))
     mockGetAllGrouped.mockRejectedValueOnce(new Error('offline'))
     await act(async () => {
-      await expect(result.current.refreshAll(true)).rejects.toThrow('offline')
+      await expect(result.current.refreshAll()).resolves.toBeUndefined()
     })
     expect(result.current.loadError).toBe('offline')
     expect(result.current.allKnowledgeBases.map(kb => kb.id)).toEqual([1, 2, 3, 4])

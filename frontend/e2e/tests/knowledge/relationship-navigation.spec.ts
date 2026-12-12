@@ -678,9 +678,22 @@ creationTest(
     })
     creation.contexts.add(context)
     const teammate = await context.newPage()
+    const roles = teammate.waitForResponse(response => {
+      const url = new URL(response.url())
+      return (
+        url.pathname === '/api/groups' &&
+        url.searchParams.get('limit') === '100' &&
+        response.request().method() === 'GET'
+      )
+    })
     await teammate.goto('/knowledge?type=document')
+    expect((await roles).ok()).toBeTruthy()
     await selectKnowledgeLevel(teammate, 'organization')
     await teammate.getByTestId('create-kb-button').click()
+    const dialog = teammate.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('status')).toHaveCount(0)
+    await expect(dialog.getByTestId('retry-creation-locations')).toHaveCount(0)
     await teammate.getByTestId('group-selector').click()
     await teammate.getByTestId('create-space-search').fill(name)
     await expect(teammate.getByTestId('create-space-option-group-' + name)).toHaveCount(0)

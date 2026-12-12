@@ -23,8 +23,9 @@ def enrich_library_levels(
         namespace = namespaces.get(kb.namespace)
         kb.organization_name = None
         if kb.namespace == "default":
+            shared = shares[kb.id]
             kb.knowledge_level = (
-                "personal" if shares[kb.id] is False else "organization"
+                None if shared is None else "organization" if shared else "personal"
             )
         elif namespace and namespace.level == "organization":
             kb.knowledge_level = "company"

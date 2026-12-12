@@ -6,6 +6,7 @@ import client, { ApiError } from '@/apis/client'
 import { getGroup } from '@/apis/groups'
 import { Button } from '@/components/ui/button'
 import { useUser } from '@/features/common/UserContext'
+import { useSessionToken } from '@/hooks/useSessionToken'
 import { useTranslation } from '@/hooks/useTranslation'
 import type { Group } from '@/types/group'
 import { GroupMembersDialog } from './GroupMembersDialog'
@@ -15,6 +16,7 @@ export function GroupDeepLink({ onSuccess }: { onSuccess: () => void }) {
   const pathname = usePathname()
   const router = useRouter()
   const { user } = useUser()
+  useSessionToken()
   const name = params.get('group')
   if (!name || !user) return null
   const scope = client.getCacheScope()

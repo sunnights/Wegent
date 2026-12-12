@@ -142,6 +142,16 @@ def test_organization_names_follow_native_space_in_every_copy(
         )
     test_db.commit()
 
+    outsider = _create_user(test_db, "outside-recipient")
+    _add_kb_member(test_db, group_id, outsider, ResourceRole.Reporter, owner.id)
+    received = KnowledgeService.get_all_knowledge_bases_grouped(test_db, outsider.id)
+    [shared] = received.personal.shared_with_me
+    assert shared.id == group_id
+    assert shared.source_group == expected_name
+    assert [
+        s.name for s in shared.shared_from_sources if s.source_type == "entity"
+    ] == [expected_name]
+
     result = KnowledgeService.get_all_knowledge_bases_grouped(test_db, owner.id)
     rows = [
         *result.personal.created_by_me,
@@ -163,6 +173,27 @@ def test_organization_names_follow_native_space_in_every_copy(
     assert set(expected) == {row.id for row in rows}
     for row in rows:
         assert (row.knowledge_level, row.organization_name) == expected[row.id]
+
+
+def test_failed_share_lookup_keeps_personal_namespace_unclassified(
+    test_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = _create_user(test_db, "unclassified-owner")
+    kb_id = KnowledgeService.create_knowledge_base(
+        test_db, owner.id, KnowledgeBaseCreate(name="unclassified")
+    )
+
+    def unavailable(*args: Any) -> None:
+        raise RuntimeError("share metadata unavailable")
+
+    monkeypatch.setattr(
+        "app.services.knowledge.classification._share_roles", unavailable
+    )
+    result = KnowledgeService.get_all_knowledge_bases_grouped(test_db, owner.id)
+    [library] = result.personal.created_by_me
+    assert library.id == kb_id
+    assert library.namespace == "default"
+    assert library.knowledge_level is None
 
 
 @pytest.mark.parametrize("spaces", [0, 1, 11])

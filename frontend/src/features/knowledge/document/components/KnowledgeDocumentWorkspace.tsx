@@ -348,7 +348,8 @@ function KnowledgeDocumentSession({
 
   const { refreshAll } = sidebar
   const refreshCreationGroups = useCallback(async () => {
-    await Promise.all([refreshAll(true), refreshNamespaceRoles()])
+    void refreshAll()
+    await refreshNamespaceRoles()
   }, [refreshAll, refreshNamespaceRoles])
   // Closing the dialog preserves the owner of writes that are still in flight.
   const permissionResource = accessKbId ?? sidebar.selectedKbId

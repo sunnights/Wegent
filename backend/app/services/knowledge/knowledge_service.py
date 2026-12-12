@@ -2937,7 +2937,9 @@ class KnowledgeService:
                 )
                 .all()
             )
-            namespace_display_names = {ns.name: ns.display_name for ns in namespaces}
+            namespace_display_names = {
+                ns.name: ns.display_name or ns.name for ns in namespaces
+            }
 
         all_inviter_ids: set[int] = set()
         all_inviter_ids.update(shared_kb_inviter_map.values())

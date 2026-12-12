@@ -63,6 +63,8 @@ function pending<T>() {
   })
   return { promise, resolve }
 }
+afterEach(() => localStorage.removeItem('auth_token'))
+
 beforeEach(() => {
   params = new URLSearchParams('tab=group-manager&group=target%2Fhr&keep=1')
   user = { id: 1 }
@@ -111,14 +113,23 @@ it.each(['target', 'user', 'session'])('ignores late responses after changing %s
   await waitFor(() => expect(getGroup).toHaveBeenCalledTimes(1))
   if (change === 'target') params = new URLSearchParams('tab=group-manager&group=next')
   else if (change === 'user') user = { id: 2 }
-  else scope = 'account-2'
-  rerender(<GroupManager />)
+  if (change === 'session') {
+    scope = 'account-2'
+    act(() => {
+      localStorage.setItem('auth_token', 'rotated')
+      window.dispatchEvent(new StorageEvent('storage', { key: 'auth_token' }))
+    })
+  } else rerender(<GroupManager />)
   await waitFor(() => expect(getGroup).toHaveBeenCalledTimes(2))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   await act(async () => next.resolve(group('next')))
   expect(await screen.findByRole('dialog')).toHaveTextContent('next')
   await act(async () => old.resolve(group('old')))
   expect(screen.getByRole('dialog')).not.toHaveTextContent('old')
+  if (change === 'session') {
+    await userEvent.setup().click(screen.getByText('Close members'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  }
 })
 
 it('does not request a target when opened normally', () => {
